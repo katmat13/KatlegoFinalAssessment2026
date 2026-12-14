@@ -1,5 +1,6 @@
 import { test, expect } from '../../src/fixtures/customFixtures';
 import * as path from 'node:path';
+import { NetworkMonitor } from '../../src/utils/NetworkMonitor';
 
 const profilePicturePath = path.resolve('src/fixtures/profilepicture.jpg');
 
@@ -9,8 +10,13 @@ test('Verify user can update profile picture', async ({
   homePage,
   userProfilePage
 }) => {
+  // Start monitoring API responses
+  const networkMonitor = new NetworkMonitor(page);
+  networkMonitor.startMonitoring();
+  
   const username = process.env.NDOSI_USERNAME;
   const password = process.env.NDOSI_PASSWORD;
+  
   if (!username || !password) {
     throw new Error('Ndosi login credentials are missing');
   }
@@ -40,4 +46,7 @@ test('Verify user can update profile picture', async ({
     body: screenshot,
     contentType: 'image/png'
   });
+
+  // Validate API response codes
+  await networkMonitor.validateResponseCodes();
 });
