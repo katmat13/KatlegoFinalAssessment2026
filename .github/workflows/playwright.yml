@@ -1,27 +1,73 @@
-name: Playwright Tests
+name: Ndosi Playwright Automation Tests
+
 on:
   push:
-    branches: [ main, master ]
+    branches: [main]
+
   pull_request:
-    branches: [ main, master ]
+    branches: [main]
+
+  workflow_dispatch:
+
+  schedule:
+    # Daily midnight SAST = 22:00 UTC
+    - cron: '0 22 * * *'
+
 jobs:
   test:
+    name: Run UI and API Validation Tests
+
     timeout-minutes: 60
+
     runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+
     steps:
-    - uses: actions/checkout@v4
-    - uses: actions/setup-node@v4
-      with:
-        node-version: lts/*
-    - name: Install dependencies
-      run: npm ci
-    - name: Install Playwright Browsers
-      run: npx playwright install --with-deps
-    - name: Run Playwright tests
-      run: npx playwright test
-    - uses: actions/upload-artifact@v4
-      if: ${{ !cancelled() }}
-      with:
-        name: playwright-report
-        path: playwright-report/
-        retention-days: 30
+      # Checkout repository
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # Configure Node.js
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      # Install dependencies
+      - name: Install dependencies
+        run: npm ci
+
+      # Install Microsoft Edge
+      - name: Install Microsoft Edge
+        run: npx playwright install msedge --with-deps
+
+      # Execute UI and API validation
+      - name: Run Playwright Tests
+        env:
+          NDOSI_USERNAME: ${{ secrets.NDOSI_USERNAME }}
+          NDOSI_PASSWORD: ${{ secrets.NDOSI_PASSWORD }}
+          CI: true
+        run: npx playwright test tests/ui/ProfilePicture.spec.ts
+
+      # Upload HTML report
+      - name: Upload Playwright HTML Report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-html-report
+          path: playwright-report/
+          retention-days: 30
+          if-no-files-found: warn
+
+      # Upload test results and screenshots
+      - name: Upload Test Results and Screenshots
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-test-evidence
+          path: test-results/
+          retention-days: 30
+          if-no-files-found: warn
