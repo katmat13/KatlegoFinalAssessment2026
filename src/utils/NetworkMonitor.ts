@@ -6,9 +6,62 @@ type ApiResult = {
     status: number;
 };
 
+type ApiExpectation = {
+    expectedStatus: number | null;
+    required: boolean;
+};
+
 export class NetworkMonitor {
 
     private apiResults: ApiResult[] = [];
+
+// Expected successful HTTP status codes.
+// Swagger-documented operations use their documented success codes.
+// Undocumented operations use explicitly approved HTTP 200 expectations.
+// Required operations must be observed during the UI journey.
+// Unknown API operations must fail validation.
+    private readonly expectedStatusCodes: Record<string, ApiExpectation> = {
+        'GET /public/appearance': {
+            expectedStatus: 200,
+            required: true
+        },
+        'GET /groups': {
+            expectedStatus: 200,
+            required: true
+        },
+        'POST /login': {
+            expectedStatus: 200,
+            required: true
+        },
+        'GET /profile': {
+            expectedStatus: 200,
+            required: true
+        },
+        'GET /admin/dashboard': {
+            expectedStatus: 200,
+            required: true
+        },
+        'GET /instructor/timetable/all': {
+            expectedStatus: 200,
+            required: true
+        },
+        'GET /my-testimonials': {
+            expectedStatus: 200,
+            required: true
+        },
+        'PUT /profile': {
+            expectedStatus: 200,
+            required: true
+        },
+        'POST /profile/image': {
+            expectedStatus: 200,
+            required: true
+        },
+        'GET /uploads/profile-images/{filename}': {
+            expectedStatus: 200,
+            required: true
+        }
+    };
 
     constructor(private readonly page: Page) {}
 
@@ -18,6 +71,7 @@ export class NetworkMonitor {
 
             const url = new URL(response.url());
 
+            // Only monitor Ndosi API responses
             if (!url.pathname.startsWith('/APIDEV/')) {
                 return;
             }
@@ -37,140 +91,156 @@ export class NetworkMonitor {
         });
     }
 
-   async validateResponseCodes(): Promise<void> {
+    async validateResponseCodes(): Promise<void> {
 
-// Expected successful HTTP status codes from Swagger.
-// null means the operation is not documented in Swagger.
-const expectedStatusCodes: Record<string, number | null> = {
-    'GET /public/appearance': null,
-    'GET /groups': 200,
-    'POST /login': 200,
-    'GET /profile': 200,
-    'GET /admin/dashboard': 200,
-    'GET /instructor/timetable/all': 200,
-    'GET /my-testimonials': 200,
-    'PUT /profile': 200,
-    'POST /profile/image': 200,
-    'GET /uploads/profile-images/{filename}': null
-};
+        const uniqueResults = new Map<string, number[]>();
 
-const expectedEndpoints = Object.keys(expectedStatusCodes);
-    const uniqueResults = new Map<string, number[]>();
+        // Group responses by HTTP method and endpoint
+        for (const result of this.apiResults) {
 
-    // Group responses by HTTP method and endpoint
-    for (const result of this.apiResults) {
+            const key = `${result.method} ${result.endpoint}`;
 
-        const key = `${result.method} ${result.endpoint}`;
+            const statuses = uniqueResults.get(key) ?? [];
 
-        const statuses = uniqueResults.get(key) ?? [];
+            statuses.push(result.status);
 
-        statuses.push(result.status);
-
-        uniqueResults.set(key, statuses);
-    }
-
-    const report: string[] = [];
-
-    const failures: string[] = [];
-
-    let totalRequests = 0;
-    let passedRequests = 0;
-    let failedRequests = 0;
-
-    // Build detailed endpoint results
-    const detailedResults: string[] = [];
-
-    for (const endpoint of expectedEndpoints) {
-
-        const statuses = uniqueResults.get(endpoint) ?? [];
-
-        totalRequests += statuses.length;
-
-        detailedResults.push(
-            '------------------------------------------------',
-            `Endpoint: ${endpoint}`,
-            'Expected Status: 200',
-            `Total Requests: ${statuses.length}`,
-            '------------------------------------------------'
-        );
-
-        if (statuses.length === 0) {
-
-            detailedResults.push(
-                'Result: FAIL - Endpoint was not called',
-                ''
-            );
-
-            failures.push(`${endpoint} was not called`);
-
-            continue;
+            uniqueResults.set(key, statuses);
         }
 
-        statuses.forEach((status, index) => {
+        const failures: string[] = [];
+        const detailedResults: string[] = [];
 
-            const passed = status === 200;
+        let passedRequests = 0;
+        let failedRequests = 0;
+        let missingEndpoints = 0;
+        let unknownEndpoints = 0;
 
-            if (passed) {
-                passedRequests++;
-            } else {
-                failedRequests++;
+        // Validate every observed API operation
+        for (const [endpoint, statuses] of uniqueResults) {
 
-                failures.push(
-                    `${endpoint} - Request ${index + 1}: ` +
-                    `Expected 200, received ${status}`
-                );
+            const expectation = this.expectedStatusCodes[endpoint];
+
+            const expectedStatus = expectation?.expectedStatus ?? null;
+
+            const isUnknown = !expectation;
+
+            if (isUnknown) {
+                unknownEndpoints++;
             }
 
             detailedResults.push(
-                `Request ${index + 1}`,
-                `Actual Status: ${status}`,
-                `Result: ${passed ? 'PASS' : 'FAIL'}`,
+                '------------------------------------------------',
+                `Endpoint: ${endpoint}`,
+                `Expected Status: ${expectedStatus ?? 'NOT DEFINED'}`,
+                `Total Requests: ${statuses.length}`,
+                '------------------------------------------------'
+            );
+
+            // Validate every response individually
+            statuses.forEach((status, index) => {
+
+                const passed =
+                    expectedStatus !== null &&
+                    status === expectedStatus;
+
+                if (passed) {
+                    passedRequests++;
+                } else {
+
+                    failedRequests++;
+
+                    const reason = isUnknown
+                        ? 'Unknown API operation'
+                        : expectedStatus === null
+                            ? 'Expected status not defined'
+                            : `Expected ${expectedStatus}, received ${status}`;
+
+                    failures.push(
+                        `${endpoint} - Request ${index + 1}: ${reason}`
+                    );
+                }
+
+                detailedResults.push(
+                    `Request ${index + 1}`,
+                    `Actual Status: ${status}`,
+                    `Result: ${passed ? 'PASS' : 'FAIL'}`,
+                    ''
+                );
+            });
+
+            const endpointPassed =
+                expectedStatus !== null &&
+                statuses.every(status => status === expectedStatus);
+
+            detailedResults.push(
+                `Endpoint Result: ${endpointPassed ? 'PASS' : 'FAIL'}`,
                 ''
             );
-        });
-
-        const endpointPassed = statuses.every(
-            status => status === 200
-        );
-
-        detailedResults.push(
-            `Endpoint Result: ${endpointPassed ? 'PASS' : 'FAIL'}`,
-            ''
-        );
-    }
-
-    // Build report summary
-    report.push(
-        'NDOSI API RESPONSE CODE VALIDATION',
-        '==================================',
-        '',
-        'EXECUTION SUMMARY',
-        '-----------------',
-        `Total API Requests: ${totalRequests}`,
-        `Unique API Operations: ${expectedEndpoints.length}`,
-        `Passed Requests: ${passedRequests}`,
-        `Failed Requests: ${failedRequests}`,
-        `Overall Result: ${failures.length === 0 ? 'PASS' : 'FAIL'}`,
-        '',
-        'DETAILED API VALIDATION RESULTS',
-        '===============================',
-        '',
-        ...detailedResults
-    );
-
-    // Attach detailed results to the HTML report
-    await test.info().attach(
-        'Detailed API Response Code Validation',
-        {
-            body: Buffer.from(report.join('\n')),
-            contentType: 'text/plain'
         }
-    );
 
-    // Fail test if any validation fails
-    expect(
-        failures,
-        `API validation failed:\n${failures.join('\n')}`
-    ).toEqual([]);
-}
+        // Verify that all required endpoints were called
+        for (const [endpoint, expectation] of Object.entries(
+            this.expectedStatusCodes
+        )) {
+
+            if (!expectation.required) {
+                continue;
+            }
+
+            if (!uniqueResults.has(endpoint)) {
+
+                missingEndpoints++;
+
+                failures.push(`${endpoint} was not called`);
+
+                detailedResults.push(
+                    '------------------------------------------------',
+                    `Endpoint: ${endpoint}`,
+                    `Expected Status: ${
+                        expectation.expectedStatus ?? 'NOT DEFINED'
+                    }`,
+                    'Total Requests: 0',
+                    'Result: FAIL - Required endpoint was not called',
+                    ''
+                );
+            }
+        }
+
+        const totalRequests = this.apiResults.length;
+
+        const report: string[] = [
+            'NDOSI API RESPONSE CODE VALIDATION',
+            '==================================',
+            '',
+            'EXECUTION SUMMARY',
+            '-----------------',
+            `Total API Requests: ${totalRequests}`,
+            `Unique API Operations: ${uniqueResults.size}`,
+            `Passed Requests: ${passedRequests}`,
+            `Failed Requests: ${failedRequests}`,
+            `Missing Required Operations: ${missingEndpoints}`,
+            `Unknown API Operations: ${unknownEndpoints}`,
+            `Overall Result: ${failures.length === 0 ? 'PASS' : 'FAIL'}`,
+            '',
+            'DETAILED API VALIDATION RESULTS',
+            '===============================',
+            '',
+            ...detailedResults
+        ];
+
+        // Attach detailed results to the HTML report
+        await test.info().attach(
+            'Detailed API Response Code Validation',
+            {
+                body: Buffer.from(report.join('\n')),
+                contentType: 'text/plain'
+            }
+        );
+
+        // Fail test if any validation fails
+        expect(
+            failures,
+            `API validation failed:\n${failures.join('\n')}`
+        ).toEqual([]);
+    }
 }

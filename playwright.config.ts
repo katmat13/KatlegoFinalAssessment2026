@@ -67,9 +67,24 @@ export default defineConfig({
 
     /* Test against branded browsers. */
      {
-       name: 'Microsoft Edge',
-      use: { ...devices['Desktop Edge'], channel: 'msedge' },
+    name: 'Microsoft Edge',
+    use: {
+      ...devices['Desktop Edge'],
+
+      channel: 'msedge',
+
+      // Use the full browser window
+      viewport: null,
+
+      // Remove the conflicting device scale factor
+      deviceScaleFactor: undefined,
+
+      // Launch Edge maximized
+      launchOptions: {
+        args: ['--start-maximized'],
+      },
     },
+  },
     // {
     //   name: 'Google Chrome',
     //   use: { ...devices['Desktop Chrome'], channel: 'chrome' },
