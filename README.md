@@ -78,11 +78,22 @@ README.md
 
 ## API response-code validation
 
-`NetworkMonitor` observes `/APIDEV/` responses throughout the UI journey. It groups results by HTTP method and normalised endpoint, retains repeated responses individually, reports the expected and actual status, and fails the test for missing required operations or unexpected statuses.
+The custom `NetworkMonitor` observes `/APIDEV/` responses throughout
+the automated UI journey.
+
+It groups responses by HTTP method and normalised endpoint, while
+validating every observed API response against its expected HTTP
+status code.
+
+The monitor also detects unknown API operations, identifies missing
+required endpoints, and fails the test when unexpected response
+codes are returned.
+
+Repeated API requests are validated individually. Detailed results are attached to the Playwright test results and made available through the configured HTML and Allure reporters.
 
 | Method | Endpoint | Expected successful response |
 | --- | --- | --- |
-| GET | `/public/appearance` | HTTP 2xx; no Swagger contract established |
+| GET | `/public/appearance` | 200 (manually approved) |
 | GET | `/groups` | 200 |
 | POST | `/login` | 200 |
 | GET | `/profile` | 200 |
@@ -91,9 +102,23 @@ README.md
 | GET | `/my-testimonials` | 200 |
 | PUT | `/profile` | 200 |
 | POST | `/profile/image` | 200 |
-| GET | `/uploads/profile-images/{filename}` | HTTP 2xx; static resource, no Swagger contract established |
+| GET | `/uploads/profile-images/{filename}` | 200 (manually approved) |
 
-The two 2xx rules are explicit test policies, **not claimed Swagger response codes**. Other success codes are based on the documented contracts reviewed for the assessment. The validation is of responses triggered by the UI, not a separate direct API suite. Network failures without HTTP responses are not themselves status codes.
+
+The two manually approved HTTP 200 expectations apply to operations
+not documented in the reviewed Ndosi Swagger specification.
+
+All other expected successful response codes are based on the
+documented API contracts reviewed during the assessment.
+
+The framework validates API responses triggered by the automated
+UI journey rather than executing a separate API test suite.
+
+Unknown API operations are reported as failures until their
+expected response codes have been reviewed and explicitly defined.
+
+Network failures that do not produce an HTTP response are outside
+the current response-code validation scope.
 
 ## Prerequisites and setup
 
@@ -159,7 +184,7 @@ Allure is an additional reporting layer. It does not replace the Playwright asse
 
 Workflow: `.github/workflows/playwright.yml`.
 
-**Triggers:** pushes to `main`, pull requests targeting `main`, manual `workflow_dispatch`, and daily cron `0 22 * * *`. SAST is UTC+2, so this is midnight SAST the following calendar day. GitHub scheduled workflows can be delayed; the first scheduled execution should be checked independently.
+**Triggers:** pushes to `main`, pull requests targeting `main`, manual `workflow_dispatch`, and daily cron `0 22 * * *`. SAST is UTC+2, so this is midnight SAST the following calendar day. GitHub scheduled workflows may start later than their configured cron time due to scheduling delays. The workflow has been observed executing automatically on multiple days, although actual start times have varied.
 
 **Execution steps:**
 
@@ -190,7 +215,9 @@ Download the ZIP artifact from a workflow run and extract the **entire** folder 
 
 ### Verification status
 
-The original GitHub Actions Playwright run succeeded, and the extracted Playwright report displayed screenshot and API evidence. The **new Allure generation/upload steps still require a successful pipeline run** after committing these changes. A passing push-triggered run does not prove that the midnight schedule has already executed.
+The GitHub Actions workflow has successfully executed through both push-triggered and scheduled runs. Daily scheduled execution has been verified, although actual start times have varied because GitHub Actions does not guarantee execution at the exact scheduled time.
+
+The Playwright HTML report includes screenshot and API validation evidence. Allure reporting has also been configured; successful Allure artifact generation in the updated pipeline should be verified independently.
 
 ## Security and limitations
 
@@ -198,7 +225,7 @@ The original GitHub Actions Playwright run succeeded, and the extracted Playwrig
 - Avoid concurrent runs against the same account.
 - Do not commit `.env`, passwords, tokens or authenticated storage state.
 - Playwright/Allure attachments, traces and step logs can expose form values; review artifacts before sharing. Rotate previously exposed credentials.
-- The two undocumented resource endpoints are checked for HTTP 2xx, not a claimed exact Swagger status.
+- The two undocumented operations, GET /public/appearance and GET /uploads/profile-images/{filename}, are validated against explicitly approved HTTP 200 expectations. These are project-level test expectations and are not claimed to be Swagger-documented response codes.
 - The test focuses on the specified UI journey and observed response codes; no standalone API request suite is claimed.
 
 ## Troubleshooting
