@@ -73,7 +73,7 @@ export default defineConfig({
      channel: 'msedge'
       },
     },
-  },
+  
     // {
     //   name: 'Google Chrome',
     //   use: { ...devices['Desktop Chrome'], channel: 'chrome' },
